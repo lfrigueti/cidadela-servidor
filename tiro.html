@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Tiro ao Alvo VR</title>
+<meta name="claude:search" content="Jogo de tiro ao alvo em tela dividida para óculos VR Box. Mire com a cabeça ou com o mouse e clique para atirar antes que o tempo acabe.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#14213d}
+canvas{display:block;width:100%;height:100%;cursor:none;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),R=Math.PI/180;
+let W,H,mx=0,my=0,head=[0,0],off=null,state=0,score=0,end=0,T=[];
+function size(){W=c.width=innerWidth;H=c.height=innerHeight}
+addEventListener('resize',size);size();
+function spawn(){return{a:(Math.random()*120-60)*R,e:(Math.random()*35-8)*R,d:6+Math.random()*5,v:(Math.random()-.5)*.35}}
+function aim(){return[head[0]+mx*90*R,Math.max(-1.2,Math.min(1.2,head[1]-my*45*R))]}
+let perm=null,sensor=false;
+const info={claude:'...',ios:'...'};
+if(window.claude&&window.claude.use)window.claude.use('permissions').then(p=>perm=p).catch(()=>{});
+function orient(ev){
+ if(ev.alpha==null)return;
+ sensor=true;
+ const a=ev.alpha*R,b=ev.beta*R,g=ev.gamma*R;
+ const fx=-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g));
+ const fy=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g));
+ const fz=-Math.cos(b)*Math.cos(g);
+ const yaw=Math.atan2(fx,fy);
+ if(off===null)off=yaw;
+ head=[yaw-off,Math.asin(Math.max(-1,Math.min(1,fz)))];
+}
+let hover=false;
+addEventListener('pointermove',e=>{if(e.buttons)return;hover=true;mx=e.clientX/W-.5;my=e.clientY/H-.5});
+function start(){
+ state=1;score=0;off=null;dwell=0;locked=-1;end=performance.now()+60000;
+ T=Array.from({length:6},spawn);
+}
+c.addEventListener('pointerdown',e=>{
+ if(hover){mx=e.clientX/W-.5;my=e.clientY/H-.5}
+ if(state!==1){
+  try{
+   const p=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+   if(p)p.then(()=>screen.orientation.lock('landscape')).catch(()=>{});
+  }catch(err){}
+  start();return;
+ }
+ const i=hit();if(i>=0)shoot(i);
+});
+c.addEventListener('click',()=>{
+ if(sensor)return;
+ const say=(k,v)=>{info[k]=String(v&&typeof v==='object'?JSON.stringify(v):v).slice(0,40)};
+ const on=()=>addEventListener('deviceorientation',orient);
+ const E=window.DeviceOrientationEvent;
+ if(E&&E.requestPermission)E.requestPermission().then(r=>{say('ios',r);if(r==='granted')on()}).catch(err=>say('ios',err.name));else{say('ios','sem pedido');on()}
+ if(perm)perm.request(['motion']).then(r=>say('claude',r)).catch(err=>say('claude',err.code||err.message));else say('claude','sem permissions');
+});
+let dwell=0,locked=-1;
+function shoot(i){score+=Math.round(T[i].d);T[i]=spawn();dwell=0;locked=-1}
+function hit(){
+ const [yw,pt]=aim();
+ const f=[Math.sin(yw)*Math.cos(pt),Math.sin(pt),Math.cos(yw)*Math.cos(pt)];
+ return T.findIndex(t=>{
+  const p=pos(t),d=Math.hypot(...p);
+  const cos=(p[0]*f[0]+p[1]*f[1]+p[2]*f[2])/d;
+  return Math.acos(Math.min(1,cos))<Math.atan(.6/d);
+ });
+}
+function pos(t){return[Math.sin(t.a)*Math.cos(t.e)*t.d,Math.sin(t.e)*t.d,Math.cos(t.a)*Math.cos(t.e)*t.d]}
+function cam(p,yw,pt){
+ const x1=p[0]*Math.cos(yw)-p[2]*Math.sin(yw),z1=p[0]*Math.sin(yw)+p[2]*Math.cos(yw);
+ return[x1,p[1]*Math.cos(pt)-z1*Math.sin(pt),p[1]*Math.sin(pt)+z1*Math.cos(pt)];
+}
+function eye(side){
+ const w=W/2,left=side<0?0:w,cx=left+w/2,cy=H/2,f=w*.62,ex=side*.032,[yw,pt]=aim();
+ const pr=p=>[cx+f*(p[0]-ex)/p[2],cy-f*p[1]/p[2]];
+ x.save();x.beginPath();x.rect(left,0,w,H);x.clip();
+ x.strokeStyle='#3d5a80';x.lineWidth=1;
+ const line=(a,b)=>{
+  let p=cam(a,yw,pt),q=cam(b,yw,pt);
+  if(p[2]<.2&&q[2]<.2)return;
+  const cut=(u,v)=>{const k=(.2-u[2])/(v[2]-u[2]);return u.map((n,i)=>n+(v[i]-n)*k)};
+  if(p[2]<.2)p=cut(p,q);if(q[2]<.2)q=cut(q,p);
+  x.beginPath();x.moveTo(...pr(p));x.lineTo(...pr(q));x.stroke();
+ };
+ for(let i=-14;i<=14;i+=2){line([i,-2,-14],[i,-2,14]);line([-14,-2,i],[14,-2,i])}
+ T.map(t=>({p:cam(pos(t),yw,pt)})).filter(o=>o.p[2]>.5).sort((a,b)=>b.p[2]-a.p[2]).forEach(o=>{
+  const [sx,sy]=pr(o.p),r=f*.6/o.p[2];
+  ['#e63946','#fff','#e63946','#fff','#ffd60a'].forEach((col,i)=>{x.fillStyle=col;x.beginPath();x.arc(sx,sy,r*(1-i*.2),0,7);x.fill()});
+ });
+ x.strokeStyle='#7df9ff';x.lineWidth=2;x.beginPath();x.arc(cx,cy,9,0,7);
+ x.moveTo(cx-15,cy);x.lineTo(cx-4,cy);x.moveTo(cx+4,cy);x.lineTo(cx+15,cy);x.stroke();
+ if(state===1&&dwell>0){x.strokeStyle='#ffd60a';x.lineWidth=4;x.beginPath();x.arc(cx,cy,20,-Math.PI/2,-Math.PI/2+Math.PI*4*dwell);x.stroke()}
+ x.fillStyle='#fff';x.textAlign='center';x.font='bold '+Math.max(13,w*.05)+'px sans-serif';
+ if(!sensor&&state===1&&performance.now()>end-58000){x.fillText('Sensor desligado',cx,H*.74);x.fillText('claude: '+info.claude,cx,H*.83);x.fillText('ios: '+info.ios,cx,H*.92)}
+ if(state===1)x.fillText(score+' pontos   '+Math.ceil((end-performance.now())/1000)+' s',cx,H*.2);
+ else{
+  x.fillText(state?'Fim! '+score+' pontos':'Tiro ao alvo',cx,H*.36);
+  x.fillText(state?'Toque para jogar de novo':'Toque para começar',cx,H*.66);
+ }
+ x.restore();
+}
+let pressed=false;
+function pad(dt){
+ let g;try{g=[...navigator.getGamepads()].find(p=>p)}catch(err){}
+ if(!g)return;
+ const axis=i=>{const v=g.axes[i]||0;return Math.abs(v)>.15?v:0};
+ mx=Math.max(-.5,Math.min(.5,mx+axis(2)*dt*.6));
+ my=Math.max(-.5,Math.min(.5,my+axis(3)*dt*.9));
+ const down=[0,7].some(i=>g.buttons[i]&&g.buttons[i].pressed);
+ if(down&&!pressed){if(state!==1)start();else{const i=hit();if(i>=0)shoot(i)}}
+ pressed=down;
+}
+let last=performance.now();
+function loop(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ pad(dt);
+ if(state===1){
+  T.forEach(t=>{t.a+=t.v*dt;if(Math.abs(t.a)>1.1)t.v=-Math.sign(t.a)*Math.abs(t.v)});
+  const i=hit();
+  if(i!==locked){locked=i;dwell=0}
+  else if(i>=0){dwell+=dt;if(dwell>=.5)shoot(i)}
+  if(now>end)state=2;
+ }
+ x.fillStyle='#14213d';x.fillRect(0,0,W,H);
+ eye(-1);eye(1);
+ x.fillStyle='#000';x.fillRect(W/2-2,0,4,H);
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
