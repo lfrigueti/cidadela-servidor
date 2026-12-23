@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Bairro Zumbi VR</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none}canvas{position:fixed;left:0;top:0;width:100%;height:100%}</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,ren=new T.WebGLRenderer({antialias:true});
+document.body.appendChild(ren.domElement);
+const hud=document.body.appendChild(document.createElement('canvas')),g=hud.getContext('2d');
+const scene=new T.Scene();scene.background=new T.Color(0x3a3350);scene.fog=new T.Fog(0x3a3350,15,70);
+scene.add(new T.HemisphereLight(0xbfc8ff,0x403428,.85));
+const sun=new T.DirectionalLight(0xffb080,.6);sun.position.set(30,40,10);scene.add(sun);
+const cam=new T.PerspectiveCamera(80,1,.05,120);cam.rotation.order='YXZ';scene.add(cam);
+const geo=new T.BoxGeometry(1,1,1),mats={};
+const mat=c=>mats[c]||(mats[c]=new T.MeshLambertMaterial({color:c}));
+function box(p,w,h,d,c,x,y,z){const m=new T.Mesh(geo,mat(c));m.scale.set(w,h,d);m.position.set(x,y,z);p.add(m);return m}
+const walls=[],R=Math.random;
+box(scene,150,1,150,0x35502f,0,-.5,0);
+for(let i=-3;i<=3;i++){box(scene,6,.02,132,0x2b2b30,i*22,.01,0);box(scene,132,.02,6,0x2b2b30,0,.02,i*22);
+ for(let k=-64;k<66;k+=5){box(scene,.2,.02,2,0xd8c050,i*22,.04,k);box(scene,2,.02,.2,0xd8c050,k,.05,i*22)}}
+const roof=new T.ConeGeometry(1,1,4);roof.rotateY(Math.PI/4);
+function solid(x,z,w,d){walls.push([x-w/2,x+w/2,z-d/2,z+d/2])}
+const colors=[0xc9a27e,0x8fa9b8,0xb56a5a,0xd9d2b0,0x7f9a72];
+for(let bx=-3;bx<3;bx++)for(let bz=-3;bz<3;bz++){
+ for(const s of[-1,1]){
+  const x=bx*22+11+s*4,z=bz*22+11+s*(R()*2-1)*3,w=5+R()*1.5,d=6+R()*4,h=3+R()*2;
+  box(scene,w,h,d,colors[R()*5|0],x,h/2,z);solid(x,z,w,d);
+  const r=new T.Mesh(roof,mat(0x5a3030));r.scale.set(w*.76,2,d*.76);r.position.set(x,h+1,z);scene.add(r);
+  box(scene,.1,2,1.1,0x3d2618,x+s*(w/2+.03),1,z);
+  for(const o of[-2,2])box(scene,.1,.9,1,R()<.4?0xffdd77:0x1a2233,x+s*(w/2+.02),1.8,z+o);
+ }
+ const tx=bx*22+11,tz=bz*22+(R()<.5?5:17);box(scene,.5,2,.5,0x4a3220,tx,1,tz);box(scene,2.4,2,2.4,0x23452a,tx,3,tz);solid(tx,tz,.6,.6);
+ if(R()<.5){const cx=bx*22+1.8,cz=bz*22+6+R()*10;box(scene,1.8,.8,3.8,colors[R()*5|0],cx,.6,cz);box(scene,1.6,.6,1.9,0x222a35,cx,1.3,cz);solid(cx,cz,1.8,3.8)}
+}
+const gun=new T.Group();cam.add(gun);
+for(const x of[-.025,.025])box(gun,.045,.045,.7,0x22252a,x,0,-.35);
+box(gun,.11,.06,.22,0x6b3f1f,0,-.05,-.35);box(gun,.09,.11,.35,0x6b3f1f,0,-.05,.1);
+const flash=box(gun,.18,.18,.18,0xffee88,0,0,-.78);flash.material=new T.MeshBasicMaterial({color:0xffee88});flash.visible=false;
+function zombie(){const z=new T.Group();
+ for(const x of[-.18,.18]){box(z,.26,.8,.28,0x2c3550,x,.4,0);box(z,.18,.18,.8,0x7fa35a,x*2,1.35,.45)}
+ box(z,.7,.75,.38,0x5b4a3a,0,1.17,0);box(z,.45,.45,.45,0x8db862,0,1.78,0);
+ for(const x of[-.1,.1])box(z,.08,.06,.03,0xff2020,x,1.82,.23);
+ scene.add(z);return z}
+function free(x,z,r){return Math.abs(x)<69&&Math.abs(z)<69&&!walls.some(w=>x>w[0]-r&&x<w[1]+r&&z>w[2]-r&&z<w[3]+r)}
+function move(p,dx,dz){if(free(p.x+dx,p.z,.4))p.x+=dx;if(free(p.x,p.z+dz,.4))p.z+=dz}
+const me=new T.Vector3();let Z=[],state='menu',sel=0,hp,kills,wave,ammo,cool=0,reload=0,turn=0,pitch=0,aiming=0,head=[0,0],off=null,prev=[];
+function spawn(){wave++;for(let i=0;i<3+wave*2;i++){let x,z,n=0;do{const a=R()*7,d=18+R()*25;x=me.x+Math.sin(a)*d;z=me.z+Math.cos(a)*d}while(!free(x,z,.5)&&++n<60);
+ const m=zombie();m.position.set(x,0,z);Z.push({m,hp:3,s:1.1+R()*.8+wave*.08})}}
+function reset(){Z.forEach(z=>scene.remove(z.m));Z=[];me.set(0,0,0);hp=100;kills=0;wave=0;ammo=6;reload=0;turn=0;off=null;spawn();state='play'}
+const items=()=>state==='menu'?['Jogar']:state==='dead'?['Jogar de novo','Menu']:['Continuar','Reiniciar','Menu'];
+function choose(){const i=items()[sel];sel=0;if(i==='Continuar')state='play';else if(i==='Menu')state='menu';else reset()}
+function shoot(){
+ if(cool>0||reload>0)return;
+ cool=.8;if(--ammo<=0)reload=1.8;
+ const dir=cam.getWorldDirection(new T.Vector3());
+ for(const z of Z){
+  const v=z.m.position.clone();v.y=1.3;v.sub(cam.position);const d=v.length();
+  if(d>25||dir.angleTo(v)>(aiming?.05:.11)+Math.atan(.35/d))continue;
+  let blocked=false;for(let k=1;k<20;k++)if(!free(cam.position.x+v.x*k/20,cam.position.z+v.z*k/20,0))blocked=true;
+  if(!blocked){z.hp-=d<8?3:d<15?2:1;move(z.m.position,v.x/d*.6,v.z/d*.6)}
+ }
+ Z=Z.filter(z=>{if(z.hp>0)return true;scene.remove(z.m);kills++;return false});
+}
+function orient(e){if(e.alpha==null)return;const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,c=e.gamma*r;
+ const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),q=-Math.cos(b)*Math.cos(c);
+ const yaw=Math.atan2(x,y);if(off===null)off=yaw;head=[yaw-off,Math.asin(Math.max(-1,Math.min(1,q)))]}
+let asked=false;
+addEventListener('click',()=>{
+ if(!asked){const on=()=>addEventListener('deviceorientation',orient),E=window.DeviceOrientationEvent;
+  if(E&&E.requestPermission)E.requestPermission().then(r=>{if(r==='granted'){asked=true;on()}}).catch(()=>{});else{asked=true;on()}}
+ if(state!=='play')choose();
+});
+function pad(dt){
+ const p=[...navigator.getGamepads()].find(q=>q);if(!p)return;
+ const b=p.buttons.map(q=>q.pressed||q.value>.4),hit=i=>b[i]&&!prev[i],ax=i=>Math.abs(p.axes[i])>.15?p.axes[i]:0;
+ if(state==='play'){
+  if(hit(2)){state='pause';sel=0}
+  aiming=b[6]?1:0;
+  turn+=ax(2)*dt*2.5;pitch=Math.max(-.8,Math.min(.8,pitch-ax(3)*dt*1.8));
+  const y=cam.userData.yaw||0,f=-ax(1),s=ax(0),v=(aiming?2:4.5)*dt;
+  move(me,(Math.sin(y)*f+Math.cos(y)*s)*v,(-Math.cos(y)*f+Math.sin(y)*s)*v);
+  if(hit(7))shoot();
+ }else{
+  const n=items().length;
+  if(hit(12))sel=(sel+n-1)%n;if(hit(13))sel=(sel+1)%n;
+  if(hit(2)&&state==='pause')state='play';else if(hit(0))choose();
+ }
+ prev=b;
+}
+let W,H;
+function size(){W=innerWidth;H=innerHeight;ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.setSize(W,H,false);hud.width=W;hud.height=H}
+addEventListener('resize',size);size();
+function ui(x0,w){
+ const cx=x0+w/2,f=Math.max(12,w*.045);g.textAlign='center';g.font='bold '+f+'px sans-serif';
+ if(state==='play'){
+  g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(cx,H/2,aiming?5:14,0,7);g.stroke();
+  g.fillStyle='#fff';g.fillText('Vida '+Math.ceil(hp)+'   Zumbis '+Z.length,cx,H*.2);
+  g.fillText(reload>0?'Recarregando':'Balas '+ammo,cx,H*.82);
+  return}
+ g.fillStyle=state==='dead'?'rgba(120,0,0,.8)':'rgba(0,0,0,.7)';g.fillRect(x0,0,w,H);
+ g.fillStyle='#fff';g.fillText(state==='menu'?'Bairro Zumbi':state==='dead'?'Você morreu! '+kills+' zumbis':'Pausa',cx,H*.25);
+ items().forEach((t,i)=>{g.fillStyle=i===sel?'#ffd60a':'#aaa';g.fillText(t,cx,H*.45+i*f*1.8)});
+}
+let last=performance.now();
+function loop(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;pad(dt);
+ if(state==='play'){
+  cool-=dt;if(reload>0&&(reload-=dt)<=0)ammo=6;
+  for(const z of Z){const p=z.m.position,dx=me.x-p.x,dz=me.z-p.z,d=Math.hypot(dx,dz);
+   z.m.rotation.y=Math.atan2(dx,dz);
+   if(d>1.1){const v=z.s*dt/d,ox=p.x,oz=p.z;move(p,dx*v,dz*v);if(Math.hypot(p.x-ox,p.z-oz)<z.s*dt*.3)move(p,-dz*v,dx*v)}
+   else hp-=14*dt}
+  if(hp<=0){state='dead';sel=0}else if(!Z.length){hp=Math.min(100,hp+30);spawn()}
+ }
+ const yaw=head[0]+turn;cam.userData.yaw=yaw;
+ cam.position.set(me.x,1.65,me.z);cam.rotation.set(Math.max(-1.3,Math.min(1.3,head[1]+pitch)),-yaw,0);
+ cam.fov=aiming?55:80;
+ const kick=Math.max(0,cool-.6);
+ gun.position.set(aiming?0:.18,aiming?-.11:-.22,-.3+kick*.5);gun.rotation.x=kick;flash.visible=cool>.72;
+ const w=W/2;cam.aspect=w/H;cam.updateProjectionMatrix();cam.updateMatrixWorld();
+ const right=new T.Vector3(1,0,0).applyQuaternion(cam.quaternion),base=cam.position.clone();
+ ren.setScissorTest(true);g.clearRect(0,0,W,H);
+ [-1,1].forEach((s,i)=>{cam.position.copy(base).addScaledVector(right,s*.025);ren.setViewport(i*w,0,w,H);ren.setScissor(i*w,0,w,H);ren.render(scene,cam);ui(i*w,w)});
+ cam.position.copy(base);g.fillStyle='#000';g.fillRect(w-2,0,4,H);
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
